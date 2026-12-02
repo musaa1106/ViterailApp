@@ -24,6 +24,7 @@ const router = Router();
 const Activity = z.enum(["RUNNING", "TRAIL_RUNNING", "ROAD_CYCLING", "GRAVEL_CYCLING", "MOUNTAIN_BIKING"]);
 const SurfaceE = z.enum(["ASPHALT", "GRAVEL", "DIRT", "MIXED"]);
 const Traffic = z.enum(["LOW", "MEDIUM", "HIGH"]);
+const LightingE = z.enum(["WELL_LIT", "PARTLY_LIT", "UNLIT"]);
 /** Comma-separated enum list in a query string, e.g. ?surface=ASPHALT,GRAVEL */
 const csv = <O extends string>(item: z.ZodType<O, string>) =>
   z
@@ -45,6 +46,7 @@ const listQuery = z.object({
   activity: csv(Activity),
   surface: csv(SurfaceE),
   traffic: csv(Traffic),
+  lighting: csv(LightingE),
   elevation: csv(z.enum(["FLAT", "ROLLING", "HILLY", "MOUNTAIN"])),
   regency: z.string().optional(),
   minKm: z.coerce.number().min(0).optional(),
@@ -68,6 +70,7 @@ router.get(
       ...(q.activity && { activityType: { in: q.activity } }),
       ...(q.surface && { surface: { in: q.surface } }),
       ...(q.traffic && { trafficDensity: { in: q.traffic } }),
+      ...(q.lighting && { lighting: { in: q.lighting } }),
       ...(q.regency && { regency: q.regency }),
       ...((q.minKm !== undefined || q.maxKm !== undefined) && {
         distanceKm: { ...(q.minKm !== undefined && { gte: q.minKm }), ...(q.maxKm !== undefined && { lte: q.maxKm }) },
@@ -186,7 +189,8 @@ router.get(
   "/:id/directions",
   optionalAuth,
   ah(async (req, res) => {
-    const route = await prisma.route.findFirst({ where: { id: param(req, "id"), status: "APPROVED" } });
+    const key = param(req, "id");
+    const route = await prisma.route.findFirst({ where: { OR: [{ id: key }, { slug: key }], status: "APPROVED" } });
     if (!route) throw notFound("Route");
     const path = route.path as unknown as LatLng[];
     const steps = (route.directions as unknown as Direction[] | null) ?? deriveDirections(path);

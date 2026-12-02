@@ -1,0 +1,25 @@
+/* Design tokens from the Viterail Figma file (variables + text styles). */
+:root {
+  --green-100: #b2e3cc;
+  --green-500: #418b73;
+  --green-700: #285e4b;
+  --green-950: #0c1514;
+  --neutral-0: #ffffff;
+  --neutral-50: #f4f7f5;
+  --neutral-100: #e6eeea;
+  --neutral-400: #9db0a9;
+  --neutral-600: #5b6b65;
+  --warning-100: #fbefd5;
+  --warning-700: #8a5a0b;
+
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-stat: "Barlow Semi Condensed", "Plus Jakarta Sans", sans-serif;
+
+  /* Viterail/Elevation Card */
+  --shadow-card: 0 8px 24px rgba(12, 21, 20, 0.08);
+
+  --radius-pill: 999px;
+  --navbar-h: 72px;
+  --tabbar-h: 84px;
+  --app-w: 480px;
+}

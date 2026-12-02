@@ -1,0 +1,19 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="384" height="200" viewBox="0 0 384 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Map Art" clip-path="url(#clip0_0_660)">
+<path id="Vector" d="M0 82C90 110 150 60 230 80C310 100 340 120 384 96" stroke-width="14" stroke-linecap="round" stroke="#B2E3CC"/>
+<path id="Vector_2" d="M0 178L384 150" stroke-width="6" stroke="white"/>
+<path id="Vector_3" d="M206 0L236 200" stroke-width="6" stroke="white"/>
+<path id="Vector_4" d="M94 16H26C21.5817 16 18 19.5817 18 24V54C18 58.4183 21.5817 62 26 62H94C98.4183 62 102 58.4183 102 54V24C102 19.5817 98.4183 16 94 16Z" fill="white" fill-opacity="0.7"/>
+<path id="Vector_5" d="M182 100H128C123.582 100 120 103.582 120 108V132C120 136.418 123.582 140 128 140H182C186.418 140 190 136.418 190 132V108C190 103.582 186.418 100 182 100Z" fill="white" fill-opacity="0.7"/>
+<path id="Vector_6" d="M358 120H270C265.582 120 262 123.582 262 128V134C262 138.418 265.582 142 270 142H358C362.418 142 366 138.418 366 134V128C366 123.582 362.418 120 358 120Z" fill="white" fill-opacity="0.7"/>
+<path id="Vector_7" d="M304 16H258C253.582 16 250 19.5817 250 24V48C250 52.4183 253.582 56 258 56H304C308.418 56 312 52.4183 312 48V24C312 19.5817 308.418 16 304 16Z" fill="white" fill-opacity="0.7"/>
+<path id="Vector_8" d="M30 175L80 150L110 160L150 120L185 128L220 85L260 92L300 45L350 30" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke="#285E4B"/>
+<path id="Vector_9" d="M30 182C33.866 182 37 178.866 37 175C37 171.134 33.866 168 30 168C26.134 168 23 171.134 23 175C23 178.866 26.134 182 30 182Z" fill="#0C1514" stroke-width="3" stroke="white"/>
+<path id="Vector_10" d="M350 37C353.866 37 357 33.866 357 30C357 26.134 353.866 23 350 23C346.134 23 343 26.134 343 30C343 33.866 346.134 37 350 37Z" fill="white" stroke-width="3" stroke="#0C1514"/>
+</g>
+<defs>
+<clipPath id="clip0_0_660">
+<rect width="384" height="200" fill="white"/>
+</clipPath>
+</defs>
+</svg>

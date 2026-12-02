@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Messages Button">
+<rect width="40" height="40" rx="20" fill="#285E4B"/>
+<g id="Icon/Messages">
+<path id="Vector" d="M27.5 20C27.4937 21.135 27.1978 22.2496 26.6402 23.2383C26.0826 24.2269 25.2818 25.0568 24.3137 25.6493C23.3456 26.2419 22.2423 26.5774 21.1082 26.6242C19.9742 26.671 18.8469 26.4274 17.8333 25.9167L13.3333 26.6667L14.1667 22.8333C13.7909 21.0652 14.133 19.2203 15.1176 17.7044C16.1021 16.1884 17.6486 15.1257 19.4167 14.75C21.1848 14.3743 23.0297 14.7163 24.5456 15.7009C26.0616 16.6855 27.1243 18.2319 27.5 20Z" stroke-width="1.5" stroke-linejoin="round" stroke="white"/>
+</g>
+<circle id="Unread Dot" cx="30" cy="12" r="4" fill="#B2E3CC"/>
+</g>
+</svg>

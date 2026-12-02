@@ -44,7 +44,7 @@ All endpoints are under `/api`. Send auth as `Authorization: Bearer <token>`.
 |---|---|
 | **01 Landing** | `GET /landing` (stats, popular routes, recent activity, meetups) |
 | **01b/01c Home (signed in / moderator)** | `GET /home` returns everything on the page in one call: weather and best time, recently viewed, new near you, trending threads, weekly activity, next group ride, conversations, saved-route alerts, contributions, recommendations. Moderators also get a `moderation` duty banner |
-| **02/03 Explore map/list** | `GET /routes?activity=&surface=&traffic=&elevation=FLAT,ROLLING&minKm=&maxKm=&regency=&q=&sort=popular\|rating\|distance\|newest\|nearest&lat=&lng=&includePath=true` |
+| **02/03 Explore map/list** | `GET /routes?activity=&surface=&traffic=&lighting=&elevation=FLAT,ROLLING&minKm=&maxKm=&regency=&q=&sort=popular\|rating\|distance\|newest\|nearest&lat=&lng=&includePath=true` |
 | **04 Route detail** | `GET /routes/:idOrSlug` (elevation profile, surface breakdown, POIs, conditions, reviews, photos, discussion, best time, lighting warning) · `POST/DELETE /routes/:id/save` · `GET/POST /routes/:id/reviews` · `POST /routes/:id/photos` (multipart `photos[]`) · `GET/POST /routes/:id/comments` · `POST /routes/:id/conditions` · `POST /conditions/:id/confirm` · `POST /conditions/:id/resolve` |
 | **05 Turn-by-turn preview** | `GET /routes/:id/directions` |
 | **06 Live tracking + Session paused** | `POST /sessions` · `POST /sessions/:id/points` returns progress, remaining km, next/then turn and the off-route alert · `POST /sessions/:id/pause`, `/resume`, `/discard` · `GET /sessions/active` |

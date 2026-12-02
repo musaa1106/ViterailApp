@@ -9,4 +9,4 @@ The local community keeps routes up to date. Riders report hazards like flooding
 ## What's in this repo
 
 - `backend/`: the API and database (see [backend/README.md](backend/README.md) for setup)
-- `frontend/`: the web app (coming soon)
+- `frontend/`: the mobile-first web app (see [frontend/README.md](frontend/README.md) to run it)
