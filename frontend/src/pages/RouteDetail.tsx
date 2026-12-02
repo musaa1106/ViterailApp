@@ -1,18 +1,20 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Marker } from "react-leaflet";
 import { Icon, type IconName } from "../components/Icon";
-import { RouteMap } from "../components/RouteMap";
-import { Avatar, Dialog, ErrorBox, Field, Loading, Sheet, StatTile, Stars, Tag, Toast } from "../components/ui";
-import { api, errorMessage, mediaUrl } from "../lib/api";
+import { RouteMap, divIcon } from "../components/RouteMap";
+import { AddPoiForm, PhotoStrip, ReportConditionForm, ReviewForm, poiIcon } from "../components/RouteForms";
+import { Avatar, Dialog, ErrorBox, Loading, Sheet, StatTile, Stars, Tag, Toast } from "../components/ui";
+import { API_BASE, api, errorMessage, mediaUrl } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { ACTIVITY_LABEL, SURFACE_LABEL, difficulty, duration, km, shortName, timeAgo, titleCase } from "../lib/format";
+import { ACTIVITY_LABEL, POI_LABEL, SURFACE_LABEL, difficulty, duration, km, shortName, timeAgo, titleCase } from "../lib/format";
 import { useApi, useToast } from "../lib/hooks";
 import type { Condition, RouteDetail as RouteDetailT, Surface } from "../lib/types";
+import { pointAtKm } from "./Directions";
 
 const POI_ICON: Record<string, IconName> = { WATER: "Water", WARUNG: "Food", REPAIR: "Wrench", VIEWPOINT: "Sun", TOILET: "Pin", PARKING: "Pin", OTHER: "Pin" };
-const POI_LABEL: Record<string, string> = { WATER: "Water station", WARUNG: "Warung", REPAIR: "Bike repair", VIEWPOINT: "Viewpoint", TOILET: "Toilet", PARKING: "Parking", OTHER: "Point of interest" };
 const SURFACE_COLOR: Record<Surface, string> = { GRAVEL: "var(--green-500)", ASPHALT: "var(--green-700)", DIRT: "var(--warning-700)", MIXED: "var(--neutral-400)" };
-const CONDITION_TYPES = ["SLIPPERY", "FLOODING", "LANDSLIDE", "LIGHTING", "CONSTRUCTION", "TRAFFIC", "OTHER"] as const;
+type RouteComment = RouteDetailT["comments"][number];
 
 /** 04 Route Detail — Mobile. */
 export default function RouteDetail() {
@@ -24,6 +26,25 @@ export default function RouteDetail() {
   const [savedDialog, setSavedDialog] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [posted, setPosted] = useState(false);
+  const [poiOpen, setPoiOpen] = useState(false);
+  // Point picked on the elevation chart, highlighted on the route map.
+  const [chartPoint, setChartPoint] = useState<RouteDetailT["elevationProfile"][number] | null>(null);
+  const routeId = r?.id;
+
+  // Live discussion: new messages from anyone viewing this route appear without reloading.
+  useEffect(() => {
+    if (!routeId || typeof EventSource === "undefined") return;
+    const es = new EventSource(`${API_BASE}/events/routes/${routeId}`);
+    es.addEventListener("comment", (ev) => {
+      try {
+        const { comment } = JSON.parse((ev as MessageEvent).data) as { comment: RouteComment };
+        setData((cur) => (cur && !cur.comments.some((c) => c.id === comment.id) ? { ...cur, comments: [...cur.comments, comment] } : cur));
+      } catch {
+        /* ignore malformed events */
+      }
+    });
+    return () => es.close();
+  }, [routeId, setData]);
   const refs = { profile: useRef<HTMLDivElement>(null), reviews: useRef<HTMLDivElement>(null), discussion: useRef<HTMLDivElement>(null), pois: useRef<HTMLDivElement>(null) };
   const [tab, setTab] = useState<keyof typeof refs>("profile");
 
@@ -67,6 +88,9 @@ export default function RouteDetail() {
     setTab(t);
     refs[t].current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  const chartLatLng = chartPoint ? pointAtKm(r.path, chartPoint.km) : null;
+  const addComment = (c: RouteComment) => setData((cur) => (cur && !cur.comments.some((x) => x.id === c.id) ? { ...cur, comments: [...cur.comments, c] } : cur));
 
   const breakdown = Object.entries(r.surfaceBreakdown ?? { [r.surface]: 100 }).filter(([, v]) => (v ?? 0) > 0) as [Surface, number][];
 
@@ -151,8 +175,18 @@ export default function RouteDetail() {
       </div>
 
       <div ref={refs.profile} className="stack g24" style={{ scrollMarginTop: 130 }}>
-        <div className="map-box" style={{ height: 380 }}>
-          <RouteMap lines={[{ id: r.id, path: r.path, weight: 5 }]} />
+        <div className="map-box" style={{ height: 380, position: "relative" }}>
+          <RouteMap lines={[{ id: r.id, path: r.path, weight: 5 }]}>
+            {r.pois.map((p, i) => (
+              <Marker key={p.id} position={[p.lat, p.lng]} icon={poiIcon(p.type, i + 1)} title={p.name} alt={`${POI_LABEL[p.type] ?? "Point"}: ${p.name}`} eventHandlers={{ click: () => goTab("pois") }} />
+            ))}
+            {chartLatLng && <Marker position={chartLatLng} icon={divIcon("chart-marker", "", 16)} interactive={false} zIndexOffset={1000} />}
+          </RouteMap>
+          {chartPoint && (
+            <span className="t-label-sm c-0" style={{ position: "absolute", left: 12, bottom: 12, zIndex: 500, background: "var(--green-950)", padding: "6px 10px", borderRadius: 8 }}>
+              km {chartPoint.km.toFixed(1)} · {Math.round(chartPoint.ele)} m · {Math.round(chartPoint.gradePct)}% grade
+            </span>
+          )}
         </div>
         <div className="stat-grid">
           <StatTile label="Distance" value={km(r.distanceKm)} />
@@ -168,7 +202,8 @@ export default function RouteDetail() {
               Highest point {r.maxElevationM != null ? `${Math.round(r.maxElevationM).toLocaleString("en-US")} m` : "—"} · Max grade {r.maxGradePct ?? 0}%
             </p>
           </div>
-          <ElevationChart profile={r.elevationProfile} totalKm={r.distanceKm} />
+          <ElevationChart profile={r.elevationProfile} totalKm={r.distanceKm} onPoint={setChartPoint} />
+          <p className="t-caption c-600">Touch the chart to see that spot on the map.</p>
         </div>
 
         <div className="card card-24">
@@ -251,26 +286,40 @@ export default function RouteDetail() {
       </div>
 
       <div ref={refs.pois} className="card card-24" style={{ gap: 4, scrollMarginTop: 130 }}>
-        <h3 className="t-h3" style={{ paddingBottom: 8 }}>
-          Points of interest
-        </h3>
-        {r.pois.map((p) => (
-          <div key={p.id} className="poi-row">
-            <span className="icon-circle" style={{ width: 36, height: 36 }}>
-              <Icon name={POI_ICON[p.type] ?? "Pin"} size={18} />
-            </span>
-            <div className="stack g2 grow">
-              <p className="t-label">{p.name}</p>
-              <p className="t-caption c-600">{p.notes ?? POI_LABEL[p.type] ?? titleCase(p.type)}</p>
+        <div className="row between" style={{ paddingBottom: 8 }}>
+          <h3 className="t-h3">Points of interest</h3>
+          <button className="muted-link" onClick={() => (user ? setPoiOpen(true) : needLogin())}>
+            <Icon name="Plus" size={14} /> Add a point
+          </button>
+        </div>
+        {r.pois.map((p, i) => (
+          <div key={p.id} className="stack g8" style={{ borderTop: i ? "1px solid var(--neutral-100)" : undefined }}>
+            <div className="poi-row">
+              <span className="icon-circle" style={{ width: 36, height: 36, position: "relative" }}>
+                <Icon name={POI_ICON[p.type] ?? "Pin"} size={18} />
+                <span className="unread" style={{ position: "absolute", top: -6, right: -8, padding: "1px 6px", fontSize: 10 }}>{i + 1}</span>
+              </span>
+              <div className="stack g2 grow">
+                <p className="t-label">{p.name}</p>
+                <p className="t-caption c-600">
+                  {POI_LABEL[p.type] ?? titleCase(p.type)}
+                  {p.notes ? ` · ${p.notes}` : ""}
+                </p>
+              </div>
+              {p.kmMark != null && <p className="t-label-sm c-700">km {p.kmMark}</p>}
             </div>
-            {p.kmMark != null && <p className="t-label-sm c-700">km {p.kmMark}</p>}
+            {p.photos.length > 0 && (
+              <div style={{ paddingLeft: 48, paddingBottom: 8 }}>
+                <PhotoStrip photos={p.photos} />
+              </div>
+            )}
           </div>
         ))}
-        {!r.pois.length && <p className="t-caption c-600">No points of interest added yet.</p>}
+        {!r.pois.length && <p className="t-caption c-600">No points of interest yet. Know a water stop or warung on this route? Add it.</p>}
       </div>
 
       <div ref={refs.discussion} style={{ scrollMarginTop: 130 }}>
-        <Discussion route={r} onPosted={reload} needLogin={needLogin} show={show} />
+        <Discussion route={r} onPosted={addComment} needLogin={needLogin} show={show} />
       </div>
 
       {savedDialog && (
@@ -287,20 +336,36 @@ export default function RouteDetail() {
         </Dialog>
       )}
       {reportOpen && (
-        <ReportConditionSheet
-          routeId={r.id}
-          maxKm={r.distanceKm}
-          onClose={() => setReportOpen(false)}
-          onDone={() => {
-            setReportOpen(false);
-            setPosted(true);
-            reload();
-          }}
-        />
+        <Sheet title="Report a condition" onClose={() => setReportOpen(false)}>
+          <ReportConditionForm
+            routeId={r.id}
+            maxKm={r.distanceKm}
+            onCancel={() => setReportOpen(false)}
+            onDone={() => {
+              setReportOpen(false);
+              setPosted(true);
+              reload();
+            }}
+          />
+        </Sheet>
+      )}
+      {poiOpen && (
+        <Sheet title="Add a point of interest" onClose={() => setPoiOpen(false)}>
+          <AddPoiForm
+            routeId={r.id}
+            path={r.path}
+            onCancel={() => setPoiOpen(false)}
+            onDone={(m) => {
+              setPoiOpen(false);
+              show(m);
+              reload();
+            }}
+          />
+        </Sheet>
       )}
       {posted && (
         <Dialog icon="Check" title="Update posted" onClose={() => setPosted(false)}>
-          <p className="t-body c-600">Thanks for keeping riders safe. Once a few others confirm it, a warning banner goes up on this route.</p>
+          <p className="t-body c-600">Thanks for keeping riders safe. Your report now shows as the latest condition on this route, and riders who saved it get an alert.</p>
           <button className="btn btn-dark btn-block" onClick={() => setPosted(false)}>
             Back to route
           </button>
@@ -312,8 +377,12 @@ export default function RouteDetail() {
 }
 
 /** SVG elevation chart with a draggable readout (km · elevation · grade). */
-function ElevationChart({ profile, totalKm }: { profile: RouteDetailT["elevationProfile"]; totalKm: number }) {
-  const [hover, setHover] = useState<number | null>(null);
+function ElevationChart({ profile, totalKm, onPoint }: { profile: RouteDetailT["elevationProfile"]; totalKm: number; onPoint: (p: RouteDetailT["elevationProfile"][number] | null) => void }) {
+  const [hover, setHoverIndex] = useState<number | null>(null);
+  const setHover = (i: number | null) => {
+    setHoverIndex(i);
+    onPoint(i == null ? null : profile[i]);
+  };
   if (profile.length < 2) return <p className="t-caption c-600">No elevation data for this route.</p>;
   const W = 302;
   const H = 200;
@@ -339,7 +408,7 @@ function ElevationChart({ profile, totalKm }: { profile: RouteDetailT["elevation
             profile.forEach((p, i) => Math.abs(p.km - k) < Math.abs(profile[best].km - k) && (best = i));
             setHover(best);
           }}
-          onPointerLeave={() => setHover(null)}
+          onPointerLeave={(e) => e.pointerType === "mouse" && setHover(null)}
           role="img"
           aria-label={`Elevation from ${Math.round(min)} m to ${Math.round(max)} m`}
         >
@@ -372,29 +441,10 @@ function ElevationChart({ profile, totalKm }: { profile: RouteDetailT["elevation
 
 function Reviews({ route, onChange, needLogin, show }: { route: RouteDetailT; onChange: () => void; needLogin: () => void; show: (s: string) => void }) {
   const { user } = useAuth();
-  const [rating, setRating] = useState(0);
-  const [body, setBody] = useState("");
-  const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const mine = route.reviews.find((rv) => rv.user.id === user?.id);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!user) return needLogin();
-    if (!rating) return show("Tap a star to rate the route.");
-    setBusy(true);
-    try {
-      await api(`/routes/${route.id}/reviews`, { body: { rating, body } });
-      setRating(0);
-      setBody("");
-      show("Review posted");
-      onChange();
-    } catch (err) {
-      show(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const mine = route.myReview;
+  // Always list the rider's own review, even when it isn't among the latest few.
+  const reviews = mine && !route.reviews.some((rv) => rv.id === mine.id) ? [mine, ...route.reviews] : route.reviews.map((rv) => (rv.id === mine?.id ? mine : rv));
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
@@ -430,33 +480,36 @@ function Reviews({ route, onChange, needLogin, show }: { route: RouteDetailT; on
         </button>
         <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => upload(e.target.files)} />
       </div>
-      {route.reviews.map((rv) => (
+      {reviews.map((rv) => (
         <div key={rv.id} className="row g12" style={{ alignItems: "flex-start", borderTop: "1px solid var(--neutral-100)", paddingTop: 16 }}>
           <Avatar name={rv.user.name} url={rv.user.avatarUrl} size={36} />
           <div className="stack g6 grow">
             <div className="row g10 wrap">
-              <p className="t-label">{shortName(rv.user.name)}</p>
+              <p className="t-label">{rv.id === mine?.id ? "You" : shortName(rv.user.name)}</p>
               <Stars value={rv.rating} />
               <p className="t-caption c-600">{timeAgo(rv.createdAt)}</p>
             </div>
             {rv.body && <p className="t-body c-600">{rv.body}</p>}
+            <PhotoStrip photos={rv.photos ?? []} />
           </div>
         </div>
       ))}
-      <form onSubmit={submit} className="stack g12" style={{ borderTop: "1px solid var(--neutral-100)", paddingTop: 16 }}>
-        <p className="t-label">{mine ? "Update your review" : "Rate this route"}</p>
-        <div className="row g4">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} type="button" aria-label={`${n} star${n > 1 ? "s" : ""}`} onClick={() => setRating(n)} style={{ background: "none", border: 0, padding: 2, cursor: "pointer" }}>
-              <Icon name="Star" size={26} color={n <= rating ? "var(--green-700)" : "var(--neutral-100)"} />
-            </button>
-          ))}
-        </div>
-        <textarea className="input" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="How was it? Surface, shade, traffic, warungs…" maxLength={2000} />
-        <button className="btn btn-dark" style={{ alignSelf: "flex-start" }} disabled={busy}>
-          Post review
-        </button>
-      </form>
+      <div style={{ borderTop: "1px solid var(--neutral-100)", paddingTop: 16 }}>
+        {user ? (
+          <ReviewForm
+            routeId={route.id}
+            mine={mine}
+            onSaved={(m) => {
+              show(m);
+              onChange();
+            }}
+          />
+        ) : (
+          <button className="btn btn-dark" onClick={needLogin}>
+            Log in to rate this route
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -471,7 +524,7 @@ function PhotoTile({ url, alt, tint }: { url?: string; alt?: string; tint?: bool
   );
 }
 
-function Discussion({ route, onPosted, needLogin, show }: { route: RouteDetailT; onPosted: () => void; needLogin: () => void; show: (s: string) => void }) {
+function Discussion({ route, onPosted, needLogin, show }: { route: RouteDetailT; onPosted: (c: RouteComment) => void; needLogin: () => void; show: (s: string) => void }) {
   const { user } = useAuth();
   const [text, setText] = useState("");
   async function send(e: FormEvent) {
@@ -479,9 +532,9 @@ function Discussion({ route, onPosted, needLogin, show }: { route: RouteDetailT;
     if (!user) return needLogin();
     if (!text.trim()) return;
     try {
-      await api(`/routes/${route.id}/comments`, { body: { body: text.trim() } });
+      const c = await api<RouteComment>(`/routes/${route.id}/comments`, { body: { body: text.trim() } });
       setText("");
-      onPosted();
+      onPosted(c);
     } catch (err) {
       show(errorMessage(err));
     }
@@ -498,7 +551,9 @@ function Discussion({ route, onPosted, needLogin, show }: { route: RouteDetailT;
           <div className="stack g4 grow">
             <div className="row g8">
               <p className="t-label-sm">{shortName(c.user.name)}</p>
-              <p className="t-caption c-600">{timeAgo(c.createdAt)}</p>
+              <time className="t-caption c-600" dateTime={c.createdAt} title={new Date(c.createdAt).toLocaleString("en-GB")}>
+                {timeAgo(c.createdAt)} · {new Date(c.createdAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+              </time>
             </div>
             <p className="t-body c-600">{c.body}</p>
           </div>
@@ -512,74 +567,5 @@ function Discussion({ route, onPosted, needLogin, show }: { route: RouteDetailT;
         </button>
       </form>
     </div>
-  );
-}
-
-function ReportConditionSheet({ routeId, maxKm, onClose, onDone }: { routeId: string; maxKm: number; onClose: () => void; onDone: () => void }) {
-  const [type, setType] = useState<(typeof CONDITION_TYPES)[number]>("SLIPPERY");
-  const [severity, setSeverity] = useState<"LOW" | "MEDIUM" | "HIGH" | "URGENT">("MEDIUM");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [kmStart, setKmStart] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    try {
-      await api(`/routes/${routeId}/conditions`, {
-        body: { type, severity, title: title || titleCase(type), description, ...(kmStart && { kmStart: Math.min(maxKm, Number(kmStart)) }) },
-      });
-      onDone();
-    } catch (e2) {
-      setErr(errorMessage(e2));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Sheet title="Report a condition" onClose={onClose}>
-      <form onSubmit={submit} className="stack g20">
-        <div className="stack g10">
-          <p className="t-label-sm">What did you see?</p>
-          <div className="row g8 wrap">
-            {CONDITION_TYPES.map((t) => (
-              <button type="button" key={t} className={`chip ${type === t ? "selected" : ""}`} onClick={() => setType(t)}>
-                {titleCase(t)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="stack g10">
-          <p className="t-label-sm">How serious?</p>
-          <div className="row g8 wrap">
-            {(["LOW", "MEDIUM", "HIGH", "URGENT"] as const).map((s) => (
-              <button type="button" key={s} className={`chip ${severity === s ? "selected" : ""}`} onClick={() => setSeverity(s)}>
-                {titleCase(s)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <Field label="Short title">
-          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Slippery gravel after rain" maxLength={120} />
-        </Field>
-        <Field label="Where on the route? (km, optional)">
-          <input className="input" type="number" inputMode="decimal" min={0} max={maxKm} step={0.1} value={kmStart} onChange={(e) => setKmStart(e.target.value)} placeholder={`0 – ${maxKm}`} />
-        </Field>
-        <Field label="Details">
-          <textarea className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Say where and when, and whether it affects runners, cyclists or both…" maxLength={2000} />
-        </Field>
-        {err && <p className="helper error">{err}</p>}
-        <div className="btn-row">
-          <button type="button" className="btn btn-outline-light" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn btn-dark" disabled={busy}>
-            Post update <Icon name="Arrow" size={18} />
-          </button>
-        </div>
-      </form>
-    </Sheet>
   );
 }

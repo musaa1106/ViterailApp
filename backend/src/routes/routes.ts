@@ -3,12 +3,12 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { config } from "../config";
 import { prisma } from "../db";
-import { forbidden, notFound } from "../lib/errors";
+import { badRequest, forbidden, notFound } from "../lib/errors";
 import { deriveDirections, elevationProfile, haversineM, type Direction, type LatLng } from "../lib/geo";
 import { ah, pageQuery, pageResult, paginate, param, parse } from "../lib/http";
 import { imageUpload, publicUrl } from "../lib/upload";
 import { isModerator, me, optionalAuth, requireAuth } from "../middleware/auth";
-import { publish } from "../services/events";
+import { publish, publishRoute } from "../services/events";
 import { logModeration, notify } from "../services/notify";
 import {
   activeConditionsInclude,
@@ -126,14 +126,27 @@ router.get(
   optionalAuth,
   ah(async (req, res) => {
     const key = param(req, "idOrSlug");
+    const viewerId = req.user?.id;
+    // Approved photos, plus the viewer's own photos still waiting for a moderator.
+    const visiblePhotos: Prisma.RoutePhotoWhereInput = {
+      OR: [{ status: "APPROVED" }, ...(viewerId ? [{ status: "PENDING" as const, uploaderId: viewerId }] : [])],
+    };
+    const photoFields = { id: true, url: true, caption: true, status: true } as const;
     const route = await prisma.route.findFirst({
       where: { OR: [{ id: key }, { slug: key }] },
       include: {
         author: userCard,
-        pois: { orderBy: { kmMark: "asc" } },
+        pois: {
+          orderBy: { kmMark: "asc" },
+          include: { addedBy: userCard, photos: { where: visiblePhotos, orderBy: { createdAt: "asc" }, select: photoFields } },
+        },
         photos: { where: { status: "APPROVED" }, orderBy: { createdAt: "desc" }, take: 12, include: { uploader: userCard } },
-        reviews: { orderBy: { createdAt: "desc" }, take: 5, include: { user: userCard } },
-        comments: { where: { removedAt: null }, orderBy: { createdAt: "desc" }, take: 10, include: { user: userCard } },
+        reviews: {
+          orderBy: { createdAt: "desc" },
+          take: 5,
+          include: { user: userCard, photos: { where: visiblePhotos, orderBy: { createdAt: "asc" }, select: photoFields } },
+        },
+        comments: { where: { removedAt: null }, orderBy: { createdAt: "desc" }, take: 50, include: { user: userCard } },
         conditions: {
           where: { status: "ACTIVE" },
           orderBy: { createdAt: "desc" },
@@ -145,10 +158,16 @@ router.get(
     const canSeeUnpublished = route && (route.authorId === req.user?.id || isModerator(req.user));
     if (!route || (route.status !== "APPROVED" && !canSeeUnpublished)) throw notFound("Route");
 
-    const [ratings, savedRow, weather] = await Promise.all([
+    const [ratings, savedRow, weather, myReview] = await Promise.all([
       ratingsFor([route.id]),
       req.user ? prisma.savedRoute.findUnique({ where: { userId_routeId: { userId: req.user.id, routeId: route.id } } }) : null,
       getConditions(route.regency),
+      viewerId
+        ? prisma.review.findUnique({
+            where: { routeId_userId: { routeId: route.id, userId: viewerId } },
+            include: { user: userCard, photos: { where: visiblePhotos, orderBy: { createdAt: "asc" }, select: photoFields } },
+          })
+        : null,
     ]);
 
     if (route.status === "APPROVED") {
@@ -163,8 +182,10 @@ router.get(
     }
 
     const path = publicPath(route);
-    const lightingWarning =
-      route.lighting !== "WELL_LIT"
+    const flaggedDark = route.conditions.some((c) => c.type === "LIGHTING");
+    const lightingWarning = flaggedDark
+      ? "Riders have reported poor lighting on this route recently. Go during daylight hours."
+      : route.lighting !== "WELL_LIT"
         ? (route.lightingNote ?? "Parts of this route are poorly lit. Ride or run in daylight hours.")
         : null;
     const { path: _raw, ...rest } = route;
@@ -177,6 +198,8 @@ router.get(
       photoCount: route._count.photos,
       saved: !!savedRow,
       elevationProfile: elevationProfile(path),
+      comments: [...route.comments].reverse(), // oldest first, so the thread reads top to bottom
+      myReview,
       conditions: route.conditions.map(({ _count, ...c }) => ({ ...c, confirmations: _count.confirmations })),
       bestTime: { ...weather.bestTime, sunrise: weather.sunrise, sunset: weather.sunset, rainWarning: weather.rainWarning },
       lightingWarning,
@@ -284,17 +307,61 @@ router.post(
     const route = await prisma.route.findUniqueOrThrow({ where: { id: routeId } });
     const files = (req.files as Express.Multer.File[] | undefined) ?? [];
     const caption = typeof req.body.caption === "string" ? req.body.caption.slice(0, 200) : undefined;
+    const reviewId = typeof req.body.reviewId === "string" && req.body.reviewId ? req.body.reviewId : undefined;
+    const poiId = typeof req.body.poiId === "string" && req.body.poiId ? req.body.poiId : undefined;
     // Only the author may attach photos to a route that isn't published yet.
     if (route.status !== "APPROVED" && route.authorId !== me(req).id) throw notFound("Route");
+    if (!files.length) throw badRequest("Choose at least one photo");
+    // Photos for a review must go on your own review; photos for a point of interest must be on this route.
+    if (reviewId && !(await prisma.review.findFirst({ where: { id: reviewId, routeId, userId: me(req).id } }))) throw notFound("Review");
+    if (poiId && !(await prisma.pointOfInterest.findFirst({ where: { id: poiId, routeId } }))) throw notFound("Point of interest");
     // All photos are reviewed by a moderator; ones on a pending submission are reviewed with the route.
     const photos = await prisma.$transaction(
       files.map((f) =>
         prisma.routePhoto.create({
-          data: { routeId, uploaderId: me(req).id, url: publicUrl(f.filename), caption, status: "PENDING" },
+          data: { routeId, uploaderId: me(req).id, url: publicUrl(f.filename), caption, reviewId, poiId, status: "PENDING" },
         }),
       ),
     );
     res.status(201).json({ items: photos, message: "Thanks! Photos appear once a moderator approves them." });
+  }),
+);
+
+// ── Points of interest ("Drop a pin" → appears on the route's map straight away)
+const poiBody = z.object({
+  type: z.enum(["WATER", "WARUNG", "REPAIR", "VIEWPOINT", "TOILET", "PARKING", "OTHER"]),
+  name: z.string().trim().min(2).max(80),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  notes: z.string().trim().max(300).optional(),
+});
+
+/** Distance along the path (km) of the path point nearest to `p`, and how far `p` is from it (m). */
+function nearestOnPath(path: LatLng[], p: LatLng) {
+  let acc = 0;
+  let best = { km: 0, offM: Infinity };
+  path.forEach((pt, i) => {
+    if (i) acc += haversineM(path[i - 1], pt);
+    const d = haversineM(pt, p);
+    if (d < best.offM) best = { km: acc / 1000, offM: d };
+  });
+  return best;
+}
+
+router.post(
+  "/:id/pois",
+  requireAuth,
+  ah(async (req, res) => {
+    const body = parse(poiBody, req.body);
+    const routeId = param(req, "id");
+    const route = await prisma.route.findFirstOrThrow({ where: { id: routeId, status: "APPROVED" } });
+    const near = nearestOnPath(route.path as unknown as LatLng[], [body.lat, body.lng]);
+    if (near.offM > 1000) throw badRequest("Drop the pin within 1 km of the route");
+    const poi = await prisma.pointOfInterest.create({
+      data: { ...body, routeId, kmMark: +near.km.toFixed(1), addedById: me(req).id },
+      include: { addedBy: userCard, photos: { select: { id: true, url: true, caption: true, status: true } } },
+    });
+    res.status(201).json(poi);
   }),
 );
 
@@ -324,6 +391,7 @@ router.post(
       data: { routeId, userId: me(req).id, body },
       include: { user: userCard },
     });
+    publishRoute(routeId, { type: "comment", routeId, comment });
     res.status(201).json(comment);
   }),
 );

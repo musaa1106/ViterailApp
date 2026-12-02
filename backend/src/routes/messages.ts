@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { badRequest, forbidden, notFound } from "../lib/errors";
 import { ah, param, parse } from "../lib/http";
 import { me, requireAuth } from "../middleware/auth";
-import { publish, subscribe } from "../services/events";
+import { publish, subscribe, subscribeRoute } from "../services/events";
 import { notify } from "../services/notify";
 import { userCard } from "../services/routePresenter";
 
@@ -94,6 +94,19 @@ conversationsRouter.post(
     const convo = await prisma.conversation.create({
       data: { type: "GROUP", name: body.name, members: { create: ids.map((id) => ({ userId: id })) } },
     });
+    const creator = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
+    await Promise.all(
+      ids
+        .filter((id) => id !== userId)
+        .map((id) =>
+          notify(id, {
+            type: "GROUP_INVITE",
+            title: `${creator.name} added you to “${body.name}”`,
+            body: "Open the group chat to say hello.",
+            link: `/messages/${convo.id}`,
+          }),
+        ),
+    );
     res.status(201).json(convo);
   }),
 );
@@ -196,6 +209,19 @@ eventsRouter.use((req, _res, next) => {
     req.headers.authorization = `Bearer ${req.query.access_token}`;
   }
   next();
+});
+
+// GET /api/events/routes/:id — public stream of a route's discussion (no sign-in needed to read)
+eventsRouter.get("/routes/:id", (req, res) => {
+  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+  res.flushHeaders();
+  res.write(`event: ready\ndata: {}\n\n`);
+  const unsubscribe = subscribeRoute(param(req, "id"), (e) => res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+  const ping = setInterval(() => res.write(`: ping\n\n`), 25_000);
+  req.on("close", () => {
+    clearInterval(ping);
+    unsubscribe();
+  });
 });
 
 eventsRouter.get("/", requireAuth, (req, res) => {

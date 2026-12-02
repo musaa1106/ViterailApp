@@ -34,8 +34,8 @@ export const MANEUVER_ICON: Record<string, IconName> = {
   finish: "Flag",
 };
 
-/** Point on the path at a given km (for the numbered km markers on 05). */
-function pointAtKm(path: LatLng[], target: number): [number, number] | null {
+/** Point on the path at a given km (km markers on 05, elevation-chart marker on 04). */
+export function pointAtKm(path: LatLng[], target: number): [number, number] | null {
   if (path.length < 2) return null;
   let acc = 0;
   for (let i = 1; i < path.length; i++) {

@@ -180,6 +180,29 @@ export function ContributeStart() {
               {method === "GPX" ? (picked ? "Upload route" : "Choose file") : "Start drawing"} <Icon name="Arrow" size={18} />
             </button>
           </div>
+          {!adjusting && (
+            <div className="stack g12" style={{ borderTop: "1px solid var(--neutral-100)", paddingTop: 24 }}>
+              <h2 className="t-h3">Other ways to help</h2>
+              {(
+                [
+                  ["photos", "Camera", "Upload photos", "Add photos to a route's gallery."],
+                  ["review", "Star", "Leave a review", "Rate a route you've done and say how it was."],
+                  ["report", "Alert", "Report a condition", "Warn riders about flooding, construction or poor lighting."],
+                ] as const
+              ).map(([kind, icon, title, text]) => (
+                <Link key={kind} to={`/contribute/${kind}`} className="card row g12" style={{ flexDirection: "row", alignItems: "center", padding: 14 }}>
+                  <span className="icon-circle" style={{ width: 40, height: 40, flex: "0 0 auto" }}>
+                    <Icon name={icon} size={18} />
+                  </span>
+                  <span className="stack g2 grow">
+                    <span className="t-label">{title}</span>
+                    <span className="t-caption c-600">{text}</span>
+                  </span>
+                  <Icon name="Arrow" size={18} />
+                </Link>
+              ))}
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -315,9 +338,16 @@ export function ContributeDetails() {
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [missing, setMissing] = useState<Record<string, string>>({});
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const m: Record<string, string> = {};
+    if (name.trim().length < 3) m.name = "Give the route a name (at least 3 characters).";
+    if (description.trim().length < 10) m.description = "Describe the route in at least 10 characters.";
+    if (area.trim().length < 2) m.area = "Say which area it's in.";
+    setMissing(m);
+    if (Object.keys(m).length) return;
     setBusy(true);
     setErr(null);
     try {
@@ -344,13 +374,13 @@ export function ContributeDetails() {
   const generic = err && !["name", "area", "description"].some((f) => fieldError(err, f)) ? errorMessage(err) : null;
 
   return (
-    <form className="page" style={{ paddingTop: 28 }} onSubmit={submit}>
+    <form className="page" style={{ paddingTop: 28 }} onSubmit={submit} noValidate>
       <Stepper step={3} />
       <div className="stack g8">
         <h1 className="t-h1">Route details</h1>
         <p className="t-body c-600">Help other runners and cyclists know what to expect.</p>
       </div>
-      <Field label="Route name" error={fieldError(err, "name")}>
+      <Field label="Route name" error={missing.name ?? fieldError(err, "name")}>
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Selokan Mataram Riverside Run" required minLength={3} maxLength={80} />
       </Field>
       <div className="stack g10">
@@ -361,12 +391,12 @@ export function ContributeDetails() {
         <p className="t-label-sm">Main surface</p>
         {chips(SURFACE_LABEL, surface, setSurface)}
       </div>
-      <Field label="Description" error={fieldError(err, "description")} helper="Shade, water stops, tricky junctions, best time of day">
+      <Field label="Description" error={missing.description ?? fieldError(err, "description")} helper="Shade, water stops, tricky junctions, best time of day">
         <textarea className="input" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What makes this route good?" maxLength={4000} />
       </Field>
       <div className="row g12">
         <div className="grow">
-          <Field label="Area" error={fieldError(err, "area")}>
+          <Field label="Area" error={missing.area ?? fieldError(err, "area")}>
             <input className="input" value={area} onChange={(e) => setArea(e.target.value)} placeholder="e.g. Kaliurang" required minLength={2} maxLength={60} />
           </Field>
         </div>
@@ -389,6 +419,11 @@ export function ContributeDetails() {
         {chips(LIGHTING_LABEL, lighting, setLighting)}
         {lighting !== "WELL_LIT" && <input className="input" value={lightingNote} onChange={(e) => setLightingNote(e.target.value)} placeholder="e.g. No street lights between km 3 and 5" maxLength={200} aria-label="Lighting note" />}
       </div>
+      {Object.keys(missing).length > 0 && (
+        <div className="notice notice-error" role="alert">
+          <Icon name="Alert" size={16} /> Fill in the highlighted fields to submit your route.
+        </div>
+      )}
       {generic && (
         <div className="notice notice-error">
           <Icon name="Alert" size={16} /> {generic}

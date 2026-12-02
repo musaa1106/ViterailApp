@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useLiveEvents } from "../lib/hooks";
 import { Icon, type IconName } from "./Icon";
-import { Avatar, BareSheet } from "./ui";
+import { Avatar, BareSheet, Toast } from "./ui";
 
 /** Figma: Mobile Navbar — Role=Guest / Member / Moderator. */
 export function Navbar() {
@@ -14,12 +14,17 @@ export function Navbar() {
   const [menu, setMenu] = useState(false);
   const [unread, setUnread] = useState(0);
   const [modCount, setModCount] = useState(0);
+  const [notes, setNotes] = useState(0);
+  const [popup, setPopup] = useState<string | null>(null);
   const loc = useLocation();
 
   const refresh = useCallback(() => {
     if (!user) return;
     api<{ unreadTotal: number }>("/conversations")
       .then((r) => setUnread(r.unreadTotal))
+      .catch(() => {});
+    api<{ unread: number }>("/me/notifications", { query: { limit: 1 } })
+      .then((r) => setNotes(r.unread))
       .catch(() => {});
     if (isModerator)
       api<{ total: number }>("/mod/queue", { query: { limit: 1 } })
@@ -29,7 +34,23 @@ export function Navbar() {
   useEffect(() => {
     refresh();
   }, [refresh, loc.pathname]);
-  useLiveEvents((e) => e.type === "message" && setUnread((n) => n + 1), !!user);
+  useLiveEvents((e) => {
+    if (e.type === "message") setUnread((n) => n + 1);
+    if (e.type === "notification" && e.notification.type !== "NEW_MESSAGE") {
+      setNotes((n) => n + 1);
+      if (loc.pathname !== "/notifications") setPopup(e.notification.title);
+    }
+  }, !!user);
+  useEffect(() => {
+    const cleared = () => setNotes(0);
+    window.addEventListener("viterail:notifications-read", cleared);
+    return () => window.removeEventListener("viterail:notifications-read", cleared);
+  }, []);
+  useEffect(() => {
+    if (!popup) return;
+    const t = setTimeout(() => setPopup(null), 4000);
+    return () => clearTimeout(t);
+  }, [popup]);
 
   return (
     <>
@@ -63,20 +84,26 @@ export function Navbar() {
                 {/* The design's Messages button includes its "Unread Dot" (cx 30, cy 12, r 4); cover it when nothing is unread. */}
                 {!unread && <span style={{ position: "absolute", left: 25.5, top: 7.5, width: 9, height: 9, borderRadius: "50%", background: "var(--green-700)" }} />}
               </button>
-              <button className="avatar nav-avatar" aria-label="Account menu" onClick={() => setMenu(true)} style={{ background: "var(--green-500)" }}>
+              <button className="avatar nav-avatar" aria-label={notes ? `Account menu, ${notes} new notifications` : "Account menu"} onClick={() => setMenu(true)} style={{ background: "var(--green-500)", position: "relative" }}>
                 <Avatar name={user.name} url={user.avatarUrl} size={36} />
+                {notes > 0 && <span className="badge">{notes > 99 ? "99+" : notes}</span>}
               </button>
             </>
           )}
         </div>
       </header>
-      {menu && <AccountMenu onClose={() => setMenu(false)} modCount={modCount} />}
+      {menu && <AccountMenu onClose={() => setMenu(false)} modCount={modCount} notes={notes} />}
+      {popup && (
+        <button onClick={() => (setPopup(null), nav("/notifications"))} style={{ all: "unset", cursor: "pointer" }} aria-label={`New notification: ${popup}. Open notifications`}>
+          <Toast text={popup} />
+        </button>
+      )}
     </>
   );
 }
 
 /** Figma: Overlay — Account Menu (Member / Moderator); guests get sign-in links. */
-function AccountMenu({ onClose, modCount }: { onClose: () => void; modCount: number }) {
+function AccountMenu({ onClose, modCount, notes }: { onClose: () => void; modCount: number; notes: number }) {
   const { user, isModerator, logout } = useAuth();
   const nav = useNavigate();
   const go = (to: string) => {
@@ -111,6 +138,7 @@ function AccountMenu({ onClose, modCount }: { onClose: () => void; modCount: num
               <div className="divider" />
             </>
           )}
+          {item("Mail", "Notifications", "/notifications", notes)}
           {item("Users", "My profile", "/profile")}
           {item("Bookmark", "My routes", "/profile?tab=routes")}
           {item("Clock", "Activity history", "/profile?tab=history")}

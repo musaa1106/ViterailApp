@@ -4,6 +4,8 @@ import { Shell } from "./components/Shell";
 import { useAuth } from "./lib/auth";
 import Community from "./pages/Community";
 import { ContributeConfirm, ContributeDetails, ContributeStart } from "./pages/Contribute";
+import ContributeQuick from "./pages/ContributeQuick";
+import Notifications from "./pages/Notifications";
 import Directions from "./pages/Directions";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
@@ -67,10 +69,12 @@ export default function App() {
       <Route path="/messages/:id" element={auth(plain(<Chat />), "Messages")} />
 
       <Route path="/contribute" element={auth(tabs(<ContributeStart />), "Contribute")} />
+      <Route path="/contribute/:kind" element={auth(plain(<ContributeQuick />), "Contribute")} />
       <Route path="/contribute/:jobId/confirm" element={auth(plain(<ContributeConfirm />), "Contribute")} />
       <Route path="/contribute/:jobId/details" element={auth(plain(<ContributeDetails />), "Contribute")} />
 
       <Route path="/profile" element={auth(tabs(<Profile />), "your profile")} />
+      <Route path="/notifications" element={auth(tabs(<Notifications />), "your notifications")} />
 
       <Route path="/mod" element={<RequireAuth role="moderator">{tabs(<ModDashboard />)}</RequireAuth>} />
       <Route path="/mod/queue" element={<RequireAuth role="moderator">{tabs(<ModQueue />)}</RequireAuth>} />

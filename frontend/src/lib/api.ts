@@ -17,7 +17,7 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
-    public details?: Record<string, string[] | undefined>,
+    public details?: { fieldErrors?: Record<string, string[] | undefined> } & Record<string, unknown>,
   ) {
     super(message);
   }
@@ -67,7 +67,7 @@ export async function api<T = unknown>(
   const text = await res.text();
   const data = text ? safeJson(text) : null;
   if (!res.ok) {
-    const err = (data as { error?: { code?: string; message?: string; details?: Record<string, string[]> } } | null)?.error;
+    const err = (data as { error?: { code?: string; message?: string; details?: ApiError["details"] } } | null)?.error;
     if (res.status === 401 && token) onUnauthorized?.();
     throw new ApiError(res.status, err?.code ?? "ERROR", err?.message ?? `Request failed (${res.status})`, err?.details);
   }
@@ -87,6 +87,9 @@ export const mediaUrl = (u?: string | null) => (!u ? null : /^https?:/.test(u) ?
 
 /** First field error from a 400 response, for inline form messages. */
 export function fieldError(e: unknown, field: string) {
-  return e instanceof ApiError ? e.details?.[field]?.[0] : undefined;
+  if (!(e instanceof ApiError) || !e.details) return undefined;
+  // Validation errors come back as { formErrors, fieldErrors: { field: [message] } }.
+  const own = e.details.fieldErrors?.[field] ?? (e.details[field] as string[] | undefined);
+  return own?.[0];
 }
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");

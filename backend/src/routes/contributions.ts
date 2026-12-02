@@ -94,7 +94,7 @@ router.put(
 
 const detailsBody = z.object({
   name: z.string().trim().min(3).max(80),
-  description: z.string().trim().max(4000).default(""),
+  description: z.string().trim().min(10, "Describe the route in at least 10 characters").max(4000),
   activityType: z.enum(["RUNNING", "TRAIL_RUNNING", "ROAD_CYCLING", "GRAVEL_CYCLING", "MOUNTAIN_BIKING"]),
   surface: z.enum(["ASPHALT", "GRAVEL", "DIRT", "MIXED"]),
   area: z.string().trim().min(2).max(60),

@@ -21,6 +21,8 @@ export function Inbox() {
 
   // New messages arrive live; bump the conversation to the top with an unread count.
   useLiveEvents((e) => {
+    // Someone added you to a group: show it straight away.
+    if (e.type === "notification" && e.notification.type === "GROUP_INVITE") return reload();
     if (e.type !== "message") return;
     setData((d) => {
       if (!d) return d;
@@ -71,8 +73,12 @@ export function Inbox() {
 }
 
 function NewMessageSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
+  const [mode, setMode] = useState<"DIRECT" | "GROUP">("DIRECT");
   const [q, setQ] = useState("");
   const [people, setPeople] = useState<UserCard[]>([]);
+  const [picked, setPicked] = useState<UserCard[]>([]);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const { user } = useAuth();
   useEffect(() => {
@@ -86,6 +92,7 @@ function NewMessageSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id
     );
     return () => clearTimeout(t);
   }, [q, user?.id]);
+
   async function start(u: UserCard) {
     try {
       const c = await api<{ id: string }>("/conversations", { body: { type: "DIRECT", userId: u.id } });
@@ -94,22 +101,76 @@ function NewMessageSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id
       setErr(errorMessage(e));
     }
   }
+
+  const toggle = (u: UserCard) => setPicked((p) => (p.some((x) => x.id === u.id) ? p.filter((x) => x.id !== u.id) : [...p, u]));
+
+  async function createGroup(e: FormEvent) {
+    e.preventDefault();
+    if (name.trim().length < 2) return setErr("Give the group a name, e.g. “Sunday Kaliurang climb”.");
+    if (!picked.length) return setErr("Add at least one rider.");
+    setBusy(true);
+    setErr(null);
+    try {
+      const c = await api<{ id: string }>("/conversations", { body: { type: "GROUP", name: name.trim(), memberIds: picked.map((u) => u.id) } });
+      onOpen(c.id);
+    } catch (e2) {
+      setErr(errorMessage(e2));
+      setBusy(false);
+    }
+  }
+
   return (
-    <Sheet title="New message" onClose={onClose}>
-      <input className="input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or @handle" aria-label="Search people" />
-      {err && <p className="helper error">{err}</p>}
-      <div className="stack g4">
-        {people.map((u) => (
-          <button key={u.id} className="menu-item" onClick={() => start(u)}>
-            <Avatar name={u.name} url={u.avatarUrl} size={36} />
-            <span className="stack g2" style={{ alignItems: "flex-start" }}>
-              <span className="t-label">{u.name}</span>
-              <span className="t-caption c-600">@{u.handle}</span>
-            </span>
+    <Sheet title={mode === "GROUP" ? "New group" : "New message"} onClose={onClose}>
+      <Tabs
+        tabs={[
+          { value: "DIRECT", label: "Direct message" },
+          { value: "GROUP", label: "Group chat" },
+        ]}
+        value={mode}
+        onChange={(m) => {
+          setMode(m);
+          setErr(null);
+        }}
+      />
+      <form onSubmit={createGroup} className="stack g12">
+        {mode === "GROUP" && (
+          <>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Group name, e.g. Sunday Kaliurang climb" aria-label="Group name" maxLength={80} />
+            {picked.length > 0 && (
+              <div className="row g8 wrap">
+                {picked.map((u) => (
+                  <button type="button" key={u.id} className="chip selected" onClick={() => toggle(u)} aria-label={`Remove ${u.name}`}>
+                    {shortName(u.name)} <Icon name="Close" size={12} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        <input className="input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === "GROUP" ? "Add riders by name or @handle" : "Search by name or @handle"} aria-label="Search people" />
+        {err && <p className="helper error">{err}</p>}
+        <div className="stack g4">
+          {people.map((u) => {
+            const on = picked.some((x) => x.id === u.id);
+            return (
+              <button type="button" key={u.id} className={`menu-item ${on ? "active" : ""}`} onClick={() => (mode === "GROUP" ? toggle(u) : start(u))} aria-pressed={mode === "GROUP" ? on : undefined}>
+                <Avatar name={u.name} url={u.avatarUrl} size={36} />
+                <span className="stack g2 grow" style={{ alignItems: "flex-start" }}>
+                  <span className="t-label">{u.name}</span>
+                  <span className="t-caption c-600">@{u.handle}</span>
+                </span>
+                {mode === "GROUP" && on && <Icon name="Check" size={18} />}
+              </button>
+            );
+          })}
+          {q.trim().length >= 2 && !people.length && <p className="t-caption c-600">No riders found.</p>}
+        </div>
+        {mode === "GROUP" && (
+          <button className="btn btn-dark btn-block" disabled={busy}>
+            {busy ? "Creating…" : `Create group${picked.length ? ` with ${picked.length} rider${picked.length > 1 ? "s" : ""}` : ""}`}
           </button>
-        ))}
-        {q.trim().length >= 2 && !people.length && <p className="t-caption c-600">No riders found.</p>}
-      </div>
+        )}
+      </form>
     </Sheet>
   );
 }

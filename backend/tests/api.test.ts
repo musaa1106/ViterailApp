@@ -2,6 +2,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { subscribeRoute } from "../src/services/events";
 
 const app = createApp();
 const api = () => request(app);
@@ -154,7 +155,7 @@ describe("contribute → moderate", () => {
     const sub = await api()
       .post(`/api/contributions/imports/${imp.body.id}/submit`)
       .set(auth(member))
-      .send({ name: "Selokan Sunrise Run", activityType: "RUNNING", surface: "ASPHALT", area: "Selokan Mataram", regency: "Sleman" });
+      .send({ name: "Selokan Sunrise Run", description: "Flat canal-side run, best at sunrise.", activityType: "RUNNING", surface: "ASPHALT", area: "Selokan Mataram", regency: "Sleman" });
     expect(sub.status).toBe(201);
     expect(sub.body.route.status).toBe("PENDING");
     expect(sub.body.route.hideEndpoints).toBe(true);
@@ -359,5 +360,83 @@ describe("home & landing", () => {
     const landing = await api().get("/api/landing");
     expect(landing.body.stats.regencies).toBe(5);
     expect(landing.body.popular[0].previewPath.length).toBeGreaterThan(1);
+  });
+});
+
+describe("points of interest, review photos, groups and live discussion", () => {
+  const png = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
+
+  it("lets a signed-in rider drop a POI near the route, which shows on the route with its km", async () => {
+    const route = await prisma.route.findUniqueOrThrow({ where: { id: kaliurangId } });
+    const [lat, lng] = (route.path as unknown as [number, number][])[3];
+    const body = { type: "WATER", name: "Mosque tap", lat: lat + 0.0002, lng };
+    expect((await api().post(`/api/routes/${kaliurangId}/pois`).send(body)).status).toBe(401);
+    expect((await api().post(`/api/routes/${kaliurangId}/pois`).set(auth(member)).send({ ...body, lat: lat + 0.5 })).status).toBe(400);
+    const res = await api().post(`/api/routes/${kaliurangId}/pois`).set(auth(member)).send(body);
+    expect(res.status).toBe(201);
+    expect(res.body.kmMark).toBeGreaterThanOrEqual(0);
+
+    const photo = await api().post(`/api/routes/${kaliurangId}/photos`).set(auth(member)).field("poiId", res.body.id).attach("photos", png, { filename: "tap.png", contentType: "image/png" });
+    expect(photo.status).toBe(201);
+    const detail = await api().get(`/api/routes/${kaliurangId}`).set(auth(member));
+    const poi = detail.body.pois.find((p: { id: string }) => p.id === res.body.id);
+    expect(poi).toMatchObject({ name: "Mosque tap", addedBy: { handle: expect.any(String) } });
+    expect(poi.photos).toHaveLength(1); // the uploader sees their own photo awaiting approval…
+    const anon = await api().get(`/api/routes/${kaliurangId}`);
+    expect(anon.body.pois.find((p: { id: string }) => p.id === res.body.id).photos).toHaveLength(0); // …nobody else does yet
+
+    const mine = await api().get("/api/me/contributions").set(auth(member));
+    expect(mine.body.pois.some((p: { id: string }) => p.id === res.body.id)).toBe(true);
+    expect(mine.body.photos.some((p: { poi: { id: string } | null }) => p.poi?.id === res.body.id)).toBe(true);
+  });
+
+  it("attaches photos to your own review, edits it in place and shows it as myReview", async () => {
+    const review = await api().post(`/api/routes/${kaliurangId}/reviews`).set(auth(member)).send({ rating: 4, body: "Steep but shady" });
+    const again = await api().post(`/api/routes/${kaliurangId}/reviews`).set(auth(member)).send({ rating: 3, body: "Steep, shady, busy on Sundays" });
+    expect(again.body.id).toBe(review.body.id); // edited, not duplicated
+    const up = await api().post(`/api/routes/${kaliurangId}/photos`).set(auth(member)).field("reviewId", review.body.id).attach("photos", png, { filename: "climb.png", contentType: "image/png" });
+    expect(up.status).toBe(201);
+    // Can't attach photos to someone else's review
+    const other = await api().post(`/api/routes/${kaliurangId}/photos`).set(auth(mod)).field("reviewId", review.body.id).attach("photos", png, { filename: "x.png", contentType: "image/png" });
+    expect(other.status).toBe(404);
+    const detail = await api().get(`/api/routes/${kaliurangId}`).set(auth(member));
+    expect(detail.body.myReview).toMatchObject({ id: review.body.id, rating: 3 });
+    expect(detail.body.myReview.photos).toHaveLength(1);
+  });
+
+  it("creates a group chat and notifies the riders who were added", async () => {
+    const dewi = await prisma.user.findUniqueOrThrow({ where: { email: "dewi@example.com" } });
+    const res = await api().post("/api/conversations").set(auth(member)).send({ type: "GROUP", name: "Sunday Kaliurang climb", memberIds: [dewi.id] });
+    expect(res.status).toBe(201);
+    const dewiTok = await login("dewi@example.com");
+    const notes = await api().get("/api/me/notifications").set(auth(dewiTok));
+    expect(notes.body.items[0]).toMatchObject({ type: "GROUP_INVITE", link: `/messages/${res.body.id}` });
+    const inbox = await api().get("/api/conversations").set(auth(dewiTok));
+    expect(inbox.body.items.some((c: { id: string }) => c.id === res.body.id)).toBe(true);
+  });
+
+  it("streams new discussion messages to everyone viewing the route, oldest first in the detail", async () => {
+    const seen: unknown[] = [];
+    const stop = subscribeRoute(kaliurangId, (e) => seen.push(e));
+    await api().post(`/api/routes/${kaliurangId}/comments`).set(auth(member)).send({ body: "First" });
+    await api().post(`/api/routes/${kaliurangId}/comments`).set(auth(mod)).send({ body: "Second" });
+    stop();
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({ type: "comment", comment: { body: "First" } });
+    const bodies = (await api().get(`/api/routes/${kaliurangId}`)).body.comments.map((c: { body: string }) => c.body);
+    expect(bodies.slice(-2)).toEqual(["First", "Second"]);
+  });
+
+  it("requires a description when submitting a route", async () => {
+    const job = await api()
+      .post("/api/contributions/imports")
+      .set(auth(member))
+      .send({ method: "DRAWN", path: [[-7.8286, 110.3998], [-7.825, 110.405], [-7.83, 110.408]] });
+    const base = { name: "Kotagede loop", activityType: "RUNNING", surface: "ASPHALT", area: "Kotagede", regency: "Yogyakarta" };
+    const bad = await api().post(`/api/contributions/imports/${job.body.id}/submit`).set(auth(member)).send(base);
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.details.fieldErrors.description).toBeTruthy();
+    const ok = await api().post(`/api/contributions/imports/${job.body.id}/submit`).set(auth(member)).send({ ...base, description: "Quiet lanes past the silver workshops." });
+    expect(ok.status).toBe(201);
   });
 });

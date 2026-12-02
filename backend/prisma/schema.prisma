@@ -169,13 +169,13 @@ model User {
   weeklyGoalKm Float      @default(60)
 
   // Alerts & notifications (Profile screen)
-  offRouteAlerts      Boolean @default(true)
-  offRouteDistanceM   Int     @default(50)
-  offRouteSeconds     Int     @default(30)
-  hazardAlerts        Boolean @default(true)
-  groupMessageAlerts  Boolean @default(true)
-  pushEnabled         Boolean @default(true)
-  lightingTips        Boolean @default(true)
+  offRouteAlerts     Boolean @default(true)
+  offRouteDistanceM  Int     @default(50)
+  offRouteSeconds    Int     @default(30)
+  hazardAlerts       Boolean @default(true)
+  groupMessageAlerts Boolean @default(true)
+  pushEnabled        Boolean @default(true)
+  lightingTips       Boolean @default(true)
 
   resetTokenHash    String?
   resetTokenExpires DateTime?
@@ -183,66 +183,67 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  routes            Route[]              @relation("RouteAuthor")
-  reviewedRoutes    Route[]              @relation("RouteReviewer")
-  savedRoutes       SavedRoute[]
-  routeViews        RouteView[]
-  reviews           Review[]
-  photos            RoutePhoto[]
-  comments          RouteComment[]
-  conditionReports  ConditionReport[]
-  confirmations     ConditionConfirmation[]
-  sessions          ActivitySession[]
-  threads           Thread[]
-  posts             Post[]
-  meetupsOrganized  Meetup[]
-  meetupsAttending  MeetupAttendee[]
-  conversations     ConversationMember[]
-  messages          Message[]
-  reportsFiled      ContentReport[]      @relation("Reporter")
-  reportsResolved   ContentReport[]      @relation("Resolver")
-  moderationActions ModerationLog[]
-  escalationsRaised Escalation[]         @relation("EscalationRaiser")
-  escalationsTarget Escalation[]         @relation("EscalationTarget")
-  escalationsDecided Escalation[]        @relation("EscalationDecider")
-  shifts            ModeratorShift[]
-  notifications     Notification[]
-  importJobs        RouteImportJob[]
+  routes             Route[]                 @relation("RouteAuthor")
+  reviewedRoutes     Route[]                 @relation("RouteReviewer")
+  savedRoutes        SavedRoute[]
+  routeViews         RouteView[]
+  reviews            Review[]
+  photos             RoutePhoto[]
+  comments           RouteComment[]
+  addedPois          PointOfInterest[]
+  conditionReports   ConditionReport[]
+  confirmations      ConditionConfirmation[]
+  sessions           ActivitySession[]
+  threads            Thread[]
+  posts              Post[]
+  meetupsOrganized   Meetup[]
+  meetupsAttending   MeetupAttendee[]
+  conversations      ConversationMember[]
+  messages           Message[]
+  reportsFiled       ContentReport[]         @relation("Reporter")
+  reportsResolved    ContentReport[]         @relation("Resolver")
+  moderationActions  ModerationLog[]
+  escalationsRaised  Escalation[]            @relation("EscalationRaiser")
+  escalationsTarget  Escalation[]            @relation("EscalationTarget")
+  escalationsDecided Escalation[]            @relation("EscalationDecider")
+  shifts             ModeratorShift[]
+  notifications      Notification[]
+  importJobs         RouteImportJob[]
 }
 
 // ───────────────────────────── Routes ─────────────────────────────
 
 model Route {
-  id             String         @id @default(cuid())
-  slug           String         @unique
-  name           String
-  description    String         @default("")
-  activityType   ActivityType
-  area           String // "Kaliurang"
-  regency        String // "Sleman"
-  distanceKm     Float
-  elevationGainM Float          @default(0)
-  maxElevationM  Float?
-  maxGradePct    Float?
-  surface        Surface // dominant surface
+  id               String         @id @default(cuid())
+  slug             String         @unique
+  name             String
+  description      String         @default("")
+  activityType     ActivityType
+  area             String // "Kaliurang"
+  regency          String // "Sleman"
+  distanceKm       Float
+  elevationGainM   Float          @default(0)
+  maxElevationM    Float?
+  maxGradePct      Float?
+  surface          Surface // dominant surface
   surfaceBreakdown Json? // { "GRAVEL": 55, "ASPHALT": 30, "DIRT": 15 }
-  trafficDensity TrafficDensity @default(LOW)
-  lighting       Lighting       @default(PARTLY_LIT)
-  lightingNote   String?
-  path           Json // [[lat, lng, ele?], ...]
-  directions     Json? // [{ km, instruction, street? }]
-  estDurationMin Int?
-  hideEndpoints  Boolean        @default(false)
-  coverPhotoUrl  String?
+  trafficDensity   TrafficDensity @default(LOW)
+  lighting         Lighting       @default(PARTLY_LIT)
+  lightingNote     String?
+  path             Json // [[lat, lng, ele?], ...]
+  directions       Json? // [{ km, instruction, street? }]
+  estDurationMin   Int?
+  hideEndpoints    Boolean        @default(false)
+  coverPhotoUrl    String?
 
-  status          RouteStatus @default(PENDING)
-  source          RouteSource @default(CURATED)
+  status            RouteStatus @default(PENDING)
+  source            RouteSource @default(CURATED)
   originalUploadUrl String?
-  rejectionReason String?
-  reviewedAt      DateTime?
-  reviewedById    String?
-  reviewedBy      User?       @relation("RouteReviewer", fields: [reviewedById], references: [id])
-  publishedAt     DateTime?
+  rejectionReason   String?
+  reviewedAt        DateTime?
+  reviewedById      String?
+  reviewedBy        User?       @relation("RouteReviewer", fields: [reviewedById], references: [id])
+  publishedAt       DateTime?
 
   authorId  String
   author    User     @relation("RouteAuthor", fields: [authorId], references: [id])
@@ -266,64 +267,74 @@ model Route {
 }
 
 model RoutePhoto {
-  id         String      @id @default(cuid())
+  id         String           @id @default(cuid())
   routeId    String
-  route      Route       @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  route      Route            @relation(fields: [routeId], references: [id], onDelete: Cascade)
   uploaderId String
-  uploader   User        @relation(fields: [uploaderId], references: [id])
+  uploader   User             @relation(fields: [uploaderId], references: [id])
   url        String
   caption    String?
-  status     PhotoStatus @default(PENDING)
-  createdAt  DateTime    @default(now())
+  status     PhotoStatus      @default(PENDING)
+  createdAt  DateTime         @default(now())
+  // Optional: the review or point of interest this photo belongs to.
+  reviewId   String?
+  review     Review?          @relation(fields: [reviewId], references: [id], onDelete: SetNull)
+  poiId      String?
+  poi        PointOfInterest? @relation(fields: [poiId], references: [id], onDelete: Cascade)
 }
 
 model Review {
-  id        String   @id @default(cuid())
+  id        String       @id @default(cuid())
   routeId   String
-  route     Route    @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  route     Route        @relation(fields: [routeId], references: [id], onDelete: Cascade)
   userId    String
-  user      User     @relation(fields: [userId], references: [id])
+  user      User         @relation(fields: [userId], references: [id])
   rating    Int // 1..5
-  body      String   @default("")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  body      String       @default("")
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  photos    RoutePhoto[]
 
   @@unique([routeId, userId])
 }
 
 model PointOfInterest {
-  id      String  @id @default(cuid())
-  routeId String
-  route   Route   @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  type    PoiType
-  name    String
-  lat     Float
-  lng     Float
-  kmMark  Float?
-  notes   String?
+  id        String       @id @default(cuid())
+  routeId   String
+  route     Route        @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  type      PoiType
+  name      String
+  lat       Float
+  lng       Float
+  kmMark    Float?
+  notes     String?
+  addedById String?
+  addedBy   User?        @relation(fields: [addedById], references: [id], onDelete: SetNull)
+  createdAt DateTime     @default(now())
+  photos    RoutePhoto[]
 }
 
 model ConditionReport {
-  id          String          @id @default(cuid())
-  routeId     String
-  route       Route           @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  userId      String
-  user        User            @relation(fields: [userId], references: [id])
-  type        ConditionType
-  severity    Severity        @default(MEDIUM)
-  title       String
-  description String          @default("")
-  kmStart     Float?
-  kmEnd       Float?
-  lat         Float?
-  lng         Float?
-  status      ConditionStatus @default(ACTIVE)
-  bannerLive  Boolean         @default(false) // warning banner on route page
-  verifiedAt  DateTime?
+  id           String          @id @default(cuid())
+  routeId      String
+  route        Route           @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User            @relation(fields: [userId], references: [id])
+  type         ConditionType
+  severity     Severity        @default(MEDIUM)
+  title        String
+  description  String          @default("")
+  kmStart      Float?
+  kmEnd        Float?
+  lat          Float?
+  lng          Float?
+  status       ConditionStatus @default(ACTIVE)
+  bannerLive   Boolean         @default(false) // warning banner on route page
+  verifiedAt   DateTime?
   verifiedById String?
-  expiresAt   DateTime?
-  resolvedAt  DateTime?
-  createdAt   DateTime        @default(now())
+  expiresAt    DateTime?
+  resolvedAt   DateTime?
+  createdAt    DateTime        @default(now())
 
   confirmations ConditionConfirmation[]
 
@@ -460,20 +471,20 @@ model Post {
 }
 
 model Meetup {
-  id             String       @id @default(cuid())
+  id             String           @id @default(cuid())
   title          String
-  description    String       @default("")
+  description    String           @default("")
   activityType   ActivityType
   startsAt       DateTime
   meetingPoint   String
   distanceKm     Float?
   routeId        String?
-  route          Route?       @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  route          Route?           @relation(fields: [routeId], references: [id], onDelete: SetNull)
   organizerId    String
-  organizer      User         @relation(fields: [organizerId], references: [id])
-  conversationId String?      @unique
-  conversation   Conversation? @relation(fields: [conversationId], references: [id])
-  createdAt      DateTime     @default(now())
+  organizer      User             @relation(fields: [organizerId], references: [id])
+  conversationId String?          @unique
+  conversation   Conversation?    @relation(fields: [conversationId], references: [id])
+  createdAt      DateTime         @default(now())
   attendees      MeetupAttendee[]
 }
 
@@ -488,12 +499,12 @@ model MeetupAttendee {
 }
 
 model Conversation {
-  id            String           @id @default(cuid())
+  id            String               @id @default(cuid())
   type          ConversationType
   name          String?
-  directKey     String?          @unique // "userA:userB" (sorted) for DMs
-  lastMessageAt DateTime         @default(now())
-  createdAt     DateTime         @default(now())
+  directKey     String?              @unique // "userA:userB" (sorted) for DMs
+  lastMessageAt DateTime             @default(now())
+  createdAt     DateTime             @default(now())
   members       ConversationMember[]
   messages      Message[]
   meetup        Meetup?

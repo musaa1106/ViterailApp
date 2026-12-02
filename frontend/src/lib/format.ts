@@ -8,6 +8,10 @@ export const ACTIVITY_LABEL: Record<Activity, string> = {
   MOUNTAIN_BIKING: "Mountain biking",
 };
 export const SURFACE_LABEL: Record<Surface, string> = { ASPHALT: "Asphalt", GRAVEL: "Gravel", DIRT: "Dirt", MIXED: "Mixed" };
+/** Route line colour on maps, by main surface (shown with a legend on Explore). */
+export const SURFACE_LINE: Record<Surface, string> = { ASPHALT: "#285E4B", GRAVEL: "#C07A1A", DIRT: "#A8432E", MIXED: "#3F6FB5" };
+export const POI_TYPES = ["WATER", "WARUNG", "REPAIR", "VIEWPOINT", "TOILET", "PARKING", "OTHER"] as const;
+export const POI_LABEL: Record<string, string> = { WATER: "Water station", WARUNG: "Warung", REPAIR: "Bike repair", VIEWPOINT: "Viewpoint", TOILET: "Toilet", PARKING: "Parking", OTHER: "Other" };
 export const TRAFFIC_LABEL: Record<Traffic, string> = { LOW: "Low traffic", MEDIUM: "Some traffic", HIGH: "Busy" };
 export const LIGHTING_LABEL: Record<Lighting, string> = { WELL_LIT: "Well lit", PARTLY_LIT: "Partly lit", UNLIT: "Unlit" };
 export const REGENCIES = ["Sleman", "Yogyakarta", "Bantul", "Gunungkidul", "Kulon Progo"] as const;

@@ -20,6 +20,35 @@ interface Live {
 
 const SEND_EVERY_MS = 5000;
 
+let ctx: AudioContext | null = null;
+const audio = () => (ctx ??= new AudioContext());
+
+/** Three short beeps, then "You're off route" spoken aloud where the browser supports it. */
+function alertSound() {
+  try {
+    const a = audio();
+    void a.resume();
+    [0, 0.25, 0.5].forEach((at) => {
+      const osc = a.createOscillator();
+      const gain = a.createGain();
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, a.currentTime + at);
+      gain.gain.exponentialRampToValueAtTime(0.4, a.currentTime + at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + at + 0.18);
+      osc.connect(gain).connect(a.destination);
+      osc.start(a.currentTime + at);
+      osc.stop(a.currentTime + at + 0.2);
+    });
+  } catch {
+    /* no Web Audio */
+  }
+  if ("speechSynthesis" in window) {
+    const u = new SpeechSynthesisUtterance("You're off route. Head back to the highlighted line.");
+    u.lang = "en-GB";
+    setTimeout(() => speechSynthesis.speak(u), 800);
+  }
+}
+
 /** 06 Live Session Tracking — Mobile (dark). Uses the phone's GPS; in development a "Simulate ride" button walks the route. */
 export default function LiveSession() {
   const nav = useNavigate();
@@ -151,9 +180,18 @@ export default function LiveSession() {
     };
   }, [session, flush]);
 
-  // Vibrate once when the off-route alert first triggers.
+  // Browsers only allow sound after a tap, so unlock audio on the first touch of this screen.
   useEffect(() => {
-    if (live?.navigation?.offRoute.justTriggered) navigator.vibrate?.([200, 100, 200]);
+    const unlock = () => audio().resume().catch(() => {});
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  // Sound, voice and vibration once when the off-route alert first triggers.
+  useEffect(() => {
+    if (!live?.navigation?.offRoute.justTriggered) return;
+    navigator.vibrate?.([200, 100, 200]);
+    alertSound();
   }, [live?.navigation?.offRoute.justTriggered]);
 
   async function pause() {

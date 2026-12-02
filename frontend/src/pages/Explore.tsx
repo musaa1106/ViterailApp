@@ -5,9 +5,11 @@ import { Icon } from "../components/Icon";
 import { RouteRow } from "../components/RouteCard";
 import { RouteMap, divIcon } from "../components/RouteMap";
 import { ErrorBox, Loading, Sheet, Tag } from "../components/ui";
-import { ACTIVITY_LABEL, LIGHTING_LABEL, SURFACE_LABEL, TRAFFIC_LABEL, difficulty, km } from "../lib/format";
+import { ACTIVITY_LABEL, LIGHTING_LABEL, SURFACE_LABEL, SURFACE_LINE, TRAFFIC_LABEL, difficulty, km } from "../lib/format";
 import { useApi } from "../lib/hooks";
-import type { Activity, RouteCardData } from "../lib/types";
+import type { Activity, RouteCardData, Surface } from "../lib/types";
+import { haversineKm } from "./Directions";
+import { YOGYA } from "../components/RouteMap";
 
 const SORTS = { popular: "Most popular", rating: "Top rated", distance: "Shortest", newest: "Newest", nearest: "Nearest" } as const;
 const ELEVATION = { FLAT: "Flat", ROLLING: "Rolling", HILLY: "Hilly", MOUNTAIN: "Mountain" } as const;
@@ -26,6 +28,8 @@ export default function Explore() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  // Once the map has centred on the rider, stop auto-fitting it to all routes.
+  const [located, setLocated] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const sort = (params.get("sort") ?? "popular") as keyof typeof SORTS;
 
@@ -75,6 +79,18 @@ export default function Explore() {
 
   const items = data?.items ?? [];
   const current = items.find((r) => r.id === selected) ?? null;
+  const clearAll = () => setParams(new URLSearchParams(view === "list" ? { view: "list" } : {}), { replace: true });
+  const noMatches = !!data && !items.length && (
+    <div className="stack g12" style={{ alignItems: "center", textAlign: "center" }}>
+      <p className="t-label">No routes found</p>
+      <p className="t-caption c-600">{chips.length ? "Nothing matches these filters." : "There are no routes here yet."}</p>
+      {chips.length > 0 && (
+        <button className="btn btn-dark" onClick={clearAll}>
+          <Icon name="Close" size={16} /> Clear filters
+        </button>
+      )}
+    </div>
+  );
 
   const viewToggle = (
     <div className="segmented" role="tablist" aria-label="View">
@@ -144,7 +160,7 @@ export default function Explore() {
         <div className="row g8 wrap">
           {chipRow}
           {chips.length > 0 && (
-            <button className="muted-link" onClick={() => setParams(new URLSearchParams({ view: "list" }), { replace: true })}>
+            <button className="muted-link" onClick={clearAll}>
               Clear all
             </button>
           )}
@@ -154,7 +170,7 @@ export default function Explore() {
         {items.map((r) => (
           <RouteRow key={r.id} route={r} />
         ))}
-        {data && !items.length && <p className="empty">No routes match these filters. Try removing one.</p>}
+        {noMatches && <div className="empty">{noMatches}</div>}
         {sheet}
       </div>
     );
@@ -170,15 +186,15 @@ export default function Explore() {
             .map((r) => ({
               id: r.id,
               path: (r.path ?? r.previewPath)!,
-              color: r.id === selected ? "#285E4B" : "#418B73",
-              weight: r.id === selected ? 6 : 4,
+              color: SURFACE_LINE[r.surface],
+              weight: r.id === selected ? 7 : 4,
               dashed: !!selected && r.id !== selected,
               endpoints: r.id === selected,
               onClick: () => setSelected(r.id),
             }))}
-          fit={current ? (current.path ?? current.previewPath ?? undefined) : undefined}
+          fit={current ? (current.path ?? current.previewPath ?? undefined) : located ? [] : undefined}
         >
-          <MapControls />
+          <MapControls onLocated={() => setLocated(true)} />
         </RouteMap>
       </div>
       <div style={{ position: "absolute", left: 0, right: 0, top: 12, zIndex: 500, pointerEvents: "none" }} className="stack g12">
@@ -192,7 +208,21 @@ export default function Explore() {
           <ErrorBox error={error} onRetry={reload} />
         </div>
       )}
-      {!current && data && (
+      {!current && (
+        <div className="map-legend" style={{ position: "absolute", left: 12, bottom: noMatches ? 16 : 64, zIndex: 500 }} aria-label="Line colour shows the main surface">
+          {(Object.keys(SURFACE_LINE) as Surface[]).map((s) => (
+            <span key={s}>
+              <i style={{ background: SURFACE_LINE[s] }} /> {SURFACE_LABEL[s]}
+            </span>
+          ))}
+        </div>
+      )}
+      {noMatches && (
+        <div className="card" style={{ position: "absolute", left: 24, right: 24, top: "38%", zIndex: 500, boxShadow: "var(--shadow-card)" }}>
+          {noMatches}
+        </div>
+      )}
+      {!current && data && items.length > 0 && (
         <button className="chip" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 16, zIndex: 500, boxShadow: "var(--shadow-card)" }} onClick={() => update({ view: "list" })}>
           <Icon name="List" size={16} /> {data.total} routes · tap a line to preview
         </button>
@@ -233,10 +263,26 @@ export default function Explore() {
 }
 
 /** Zoom in, locate me, layers — the floating controls on 02. */
-function MapControls() {
+function MapControls({ onLocated }: { onLocated: () => void }) {
   const map = useMap();
   const [me, setMe] = useState<[number, number] | null>(null);
   const [detailed, setDetailed] = useState(false);
+  // On open, centre on the rider (asks for location permission the first time). Riders far from
+  // Yogyakarta keep the overview of all routes, since there'd be nothing near them.
+  useEffect(() => {
+    navigator.geolocation?.getCurrentPosition(
+      (p) => {
+        const ll: [number, number] = [p.coords.latitude, p.coords.longitude];
+        setMe(ll);
+        if (haversineKm(ll, YOGYA) > 60) return;
+        onLocated();
+        map.setView(ll, 14);
+      },
+      () => {},
+      { maximumAge: 60_000, timeout: 10_000 },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map]);
   return (
     <>
       <div className="stack g8" style={{ position: "absolute", right: 12, top: 108, zIndex: 500 }}>

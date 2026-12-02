@@ -95,9 +95,10 @@ export interface RouteDetail extends RouteCardData {
   status: string;
   source: string;
   author: UserCard | null;
-  pois: { id: string; type: string; name: string; lat: number; lng: number; kmMark: number | null; notes: string | null }[];
+  pois: Poi[];
   photos: { id: string; url: string; caption: string | null; uploader: UserCard }[];
-  reviews: { id: string; rating: number; body: string; createdAt: string; user: UserCard }[];
+  reviews: Review[];
+  myReview: Review | null;
   comments: { id: string; body: string; createdAt: string; user: UserCard }[];
   conditions: Condition[];
   path: LatLng[];
@@ -106,6 +107,44 @@ export interface RouteDetail extends RouteCardData {
   elevationProfile: { km: number; ele: number; gradePct: number }[];
   bestTime: { start: string; end: string; sunrise: string; sunset: string; rainWarning: string | null } | null;
   lightingWarning: string | null;
+}
+
+export interface PhotoLite {
+  id: string;
+  url: string;
+  caption: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+}
+
+export interface Poi {
+  id: string;
+  type: string;
+  name: string;
+  lat: number;
+  lng: number;
+  kmMark: number | null;
+  notes: string | null;
+  addedBy?: UserCard | null;
+  photos: PhotoLite[];
+}
+
+export interface Review {
+  id: string;
+  rating: number;
+  body: string;
+  createdAt: string;
+  user: UserCard;
+  photos: PhotoLite[];
+}
+
+export interface Notification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
 }
 
 export interface Thread {

@@ -2,10 +2,10 @@ import { useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Icon } from "../components/Icon";
 import { RouteRow } from "../components/RouteCard";
-import { Avatar, ErrorBox, Field, Loading, Sheet, Tabs, Tag, Toast, Toggle } from "../components/ui";
-import { api, errorMessage, fieldError } from "../lib/api";
+import { Avatar, ErrorBox, Field, Loading, Sheet, Stars, Tabs, Tag, Toast, Toggle } from "../components/ui";
+import { api, errorMessage, fieldError, mediaUrl } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { ACTIVITY_LABEL, REGENCIES, clock, km, timeAgo } from "../lib/format";
+import { ACTIVITY_LABEL, POI_LABEL, REGENCIES, clock, km, timeAgo } from "../lib/format";
 import { useApi, useToast } from "../lib/hooks";
 import type { Activity, Me, RouteCardData, Session } from "../lib/types";
 
@@ -144,8 +144,19 @@ export default function Profile() {
   );
 }
 
+type RouteRef = { id: string; name: string; slug: string };
+interface MyContributions {
+  counts: Record<string, number>;
+  items: Contribution[];
+  reviews: { id: string; rating: number; body: string; updatedAt: string; route: RouteRef }[];
+  photos: { id: string; url: string; status: "PENDING" | "APPROVED" | "REJECTED"; createdAt: string; route: RouteRef; poi: { id: string; name: string } | null; reviewId: string | null }[];
+  pois: { id: string; name: string; type: string; kmMark: number | null; createdAt: string; route: RouteRef }[];
+}
+
+const PHOTO_STATUS = { PENDING: "Awaiting approval", APPROVED: "Approved", REJECTED: "Not approved" } as const;
+
 function Contributions() {
-  const { data, error, loading, reload } = useApi<{ counts: Record<string, number>; items: Contribution[] }>("/me/contributions");
+  const { data, error, loading, reload } = useApi<MyContributions>("/me/contributions");
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (loading || !data) return <Loading height={200} />;
   return (
@@ -178,6 +189,69 @@ function Contributions() {
       <Link to="/contribute" className="btn btn-dark btn-block">
         <Icon name="Plus" size={16} /> Add a route
       </Link>
+
+      {data.reviews.length > 0 && (
+        <div className="stack g8" style={{ paddingTop: 12 }}>
+          <h3 className="t-h3">Reviews ({data.reviews.length})</h3>
+          {data.reviews.map((rv) => (
+            <Link key={rv.id} to={`/routes/${rv.route.slug}`} className="card" style={{ padding: 14, gap: 6 }}>
+              <span className="row between g8">
+                <span className="t-label">{rv.route.name}</span>
+                <Stars value={rv.rating} />
+              </span>
+              {rv.body && <span className="t-caption c-600">{rv.body}</span>}
+              <span className="t-caption c-600">{timeAgo(rv.updatedAt)}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {data.photos.length > 0 && (
+        <div className="stack g8" style={{ paddingTop: 12 }}>
+          <h3 className="t-h3">Photos ({data.photos.length})</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+            {data.photos.map((ph) => (
+              <Link key={ph.id} to={`/routes/${ph.route.slug}`} className="stack g4" title={ph.poi ? `${ph.poi.name} · ${ph.route.name}` : ph.route.name}>
+                <ContribPhoto url={ph.url} />
+                <span className="t-caption c-600" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {ph.poi ? ph.poi.name : ph.route.name}
+                </span>
+                <Tag tone={ph.status === "APPROVED" ? "mint" : ph.status === "PENDING" ? "warning" : "dark"}>{PHOTO_STATUS[ph.status]}</Tag>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {data.pois.length > 0 && (
+        <div className="stack g8" style={{ paddingTop: 12 }}>
+          <h3 className="t-h3">Points of interest ({data.pois.length})</h3>
+          {data.pois.map((p) => (
+            <Link key={p.id} to={`/routes/${p.route.slug}`} className="card row g12" style={{ flexDirection: "row", alignItems: "center", padding: 14 }}>
+              <span className="icon-circle" style={{ width: 36, height: 36, flex: "0 0 auto" }}>
+                <Icon name="Pin" size={18} />
+              </span>
+              <span className="stack g2 grow">
+                <span className="t-label">{p.name}</span>
+                <span className="t-caption c-600">
+                  {POI_LABEL[p.type] ?? p.type} · {p.route.name}
+                  {p.kmMark != null ? ` · km ${p.kmMark}` : ""}
+                </span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ContribPhoto({ url }: { url: string }) {
+  const [broken, setBroken] = useState(false);
+  const src = mediaUrl(url);
+  return (
+    <div style={{ aspectRatio: "1", borderRadius: 10, overflow: "hidden", background: "var(--neutral-100)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Icon name="Camera" size={20} />}
     </div>
   );
 }

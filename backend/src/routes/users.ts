@@ -130,12 +130,24 @@ meRouter.get(
 meRouter.get(
   "/contributions",
   ah(async (req, res) => {
-    const rows = await prisma.route.findMany({
-      where: { authorId: me(req).id },
-      orderBy: { createdAt: "desc" },
-      omit: { path: true, directions: true },
-      include: { _count: { select: { views: true, photos: true } } },
-    });
+    const userId = me(req).id;
+    const routeRef = { select: { id: true, name: true, slug: true } } as const;
+    const [rows, reviews, photos, pois] = await Promise.all([
+      prisma.route.findMany({
+        where: { authorId: userId },
+        orderBy: { createdAt: "desc" },
+        omit: { path: true, directions: true },
+        include: { _count: { select: { views: true, photos: true } } },
+      }),
+      prisma.review.findMany({ where: { userId }, orderBy: { updatedAt: "desc" }, include: { route: routeRef } }),
+      prisma.routePhoto.findMany({
+        where: { uploaderId: userId },
+        orderBy: { createdAt: "desc" },
+        take: 60,
+        include: { route: routeRef, poi: { select: { id: true, name: true } } },
+      }),
+      prisma.pointOfInterest.findMany({ where: { addedById: userId }, orderBy: { createdAt: "desc" }, include: { route: routeRef } }),
+    ]);
     const counts = { pending: 0, approved: 0, rejected: 0, draft: 0 };
     for (const r of rows) counts[r.status.toLowerCase() as keyof typeof counts]++;
     res.json({
@@ -153,6 +165,9 @@ meRouter.get(
         moderatorNote: r.rejectionReason,
         viewCount: r.viewCount,
       })),
+      reviews: reviews.map((r) => ({ id: r.id, rating: r.rating, body: r.body, updatedAt: r.updatedAt, route: r.route })),
+      photos: photos.map((p) => ({ id: p.id, url: p.url, status: p.status, createdAt: p.createdAt, route: p.route, poi: p.poi, reviewId: p.reviewId })),
+      pois: pois.map((p) => ({ id: p.id, name: p.name, type: p.type, kmMark: p.kmMark, createdAt: p.createdAt, route: p.route })),
     });
   }),
 );
